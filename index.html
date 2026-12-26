@@ -2096,6 +2096,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 });
 
+// ========== 통독 앱 안에서 열리기 ==========
+// 아이폰은 링크로 홈 화면의 앱을 열 수 없어, 통독 앱이 이 앱을 자기 화면 안(iframe)에 펼친다.
+// 그때 사파리는 이 앱의 저장소를 앱을 끄면 지우므로, 설정은 통독 앱에 맡겨 두고 열 때마다 돌려받는다.
+const TONGDOK_ORIGIN = 'https://najh100-a11y.github.io';
+const EMBEDDED = window.parent !== window;
+
 // ========== 다른 앱에서 구절 받기 ==========
 // 통독 앱이 주소 끝에 #v=LUK.15.20 또는 #v=LUK.15.20-24 를 붙여 연다.
 // 구절 위치만 받고, 본문은 이 앱의 개역한글에서 찾아 띄운다.
@@ -2658,6 +2664,7 @@ function saveSettings() {
       cpEndBowl: getCpBowl('cpEndBowl'),
       cpNatureOn: document.getElementById('cpNatureToggle').checked
     };
+    if (EMBEDDED) window.parent.postMessage({ type: 'lectio-settings', settings }, TONGDOK_ORIGIN);
     localStorage.setItem('lectio-settings', JSON.stringify(settings));
   } catch(e) {}
 }
@@ -2665,9 +2672,12 @@ function saveSettings() {
 function loadSettings() {
   try {
     const raw = localStorage.getItem('lectio-settings');
-    if (!raw) return;
-    const s = JSON.parse(raw);
+    if (raw) applySettings(JSON.parse(raw));
+  } catch(e) {}
+}
 
+function applySettings(s) {
+  try {
     // Lectio settings
     if (s.timesMin && Array.isArray(s.timesMin)) {
       for (let i = 0; i < s.timesMin.length && i < timesMin.length; i++) {
@@ -2711,9 +2721,12 @@ loadSettings();
 restoreDirectSearch();
 
 // Set time display
-timesMin.forEach((t, i) => {
-  document.getElementById('time-' + i).textContent = t;
-});
+function showTimes() {
+  timesMin.forEach((t, i) => {
+    document.getElementById('time-' + i).textContent = t;
+  });
+}
+showTimes();
 
 // Auto-save when any setting changes
 document.querySelectorAll('input[name="startBowl"], input[name="endBowl"], input[name="cpStartBowl"], input[name="cpEndBowl"]').forEach(el => {
@@ -2724,6 +2737,17 @@ document.getElementById('cpNatureToggle').addEventListener('change', saveSetting
 
 // 통독 앱에서 구절을 들고 왔으면 그 본문을 띄운다
 openFromHash();
+
+// 통독 앱 안에 펼쳐졌으면 준비를 알리고, 통독 앱이 맡아 둔 설정을 받아 쓴다
+if (EMBEDDED) {
+  window.addEventListener('message', e => {
+    if (e.source !== window.parent || e.origin !== TONGDOK_ORIGIN) return;
+    if (!e.data || e.data.type !== 'lectio-init' || !e.data.settings) return;
+    applySettings(e.data.settings);
+    showTimes();
+  });
+  window.parent.postMessage({ type: 'lectio-ready' }, TONGDOK_ORIGIN);
+}
 
 // ========== PWA: SERVICE WORKER (inline) ==========
 if ('serviceWorker' in navigator) {
@@ -2780,6 +2804,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 });
 
 function showInstallBanner() {
+  if (EMBEDDED) return;
   // Don't show if already installed
   if (window.matchMedia('(display-mode: standalone)').matches) return;
   if (navigator.standalone === true) return;
@@ -2873,7 +2898,7 @@ window.addEventListener('load', () => {
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
   const isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
-  if (isIOS && !isStandalone) {
+  if (isIOS && !isStandalone && !EMBEDDED) {
     setTimeout(() => {
       // Only show if no native install prompt was shown
       if (!deferredPrompt && !document.getElementById('install-banner')) {
